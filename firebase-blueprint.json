@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "Lobby": {
+      "title": "Lobby",
+      "description": "A Find Me GPS hide-and-seek game lobby identified by a 6-character join code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Lobby join code (e.g. FM7K2Q)" },
+        "hostUid": { "type": "string", "description": "Firebase Auth UID of the lobby host" },
+        "hostName": { "type": "string", "description": "Display name of the host" },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "initialRadiusMeters": { "type": "integer", "description": "Initial circular zone radius in meters (200, 300, 400, or 500)" },
+        "centerLat": { "type": "number", "description": "Latitude of the play zone center" },
+        "centerLng": { "type": "number", "description": "Longitude of the play zone center" },
+        "maxHunters": { "type": "integer", "description": "Configured hunter slots out of 8 (1..8)" },
+        "targetRunners": { "type": "integer", "description": "Configured target runner slots (1..50)" },
+        "runnerPingIntervalSec": { "type": "integer", "description": "Seconds between runner GPS pings shown to hunters (default 30)" },
+        "hunterPingIntervalSec": { "type": "integer", "description": "Seconds between hunter GPS pings shown to runners (default 80)" },
+        "zoneShrinkIntervalSec": { "type": "integer", "description": "Seconds between zone shrinks (default 180)" },
+        "winnerTeam": { "type": "string", "enum": ["", "HUNTERS", "RUNNERS"] },
+        "matchStartedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when match began" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when lobby was created" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when lobby was last updated" }
+      },
+      "required": [
+        "code",
+        "hostUid",
+        "hostName",
+        "status",
+        "initialRadiusMeters",
+        "centerLat",
+        "centerLng",
+        "maxHunters",
+        "targetRunners",
+        "runnerPingIntervalSec",
+        "hunterPingIntervalSec",
+        "zoneShrinkIntervalSec",
+        "winnerTeam",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LobbyPlayer": {
+      "title": "LobbyPlayer",
+      "description": "A player participating in a Find Me lobby with role, live radar ping coordinates, and catch verification status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the player" },
+        "lobbyId": { "type": "string", "description": "Parent lobby code/ID" },
+        "displayName": { "type": "string", "description": "Player display name" },
+        "role": { "type": "string", "enum": ["HUNTER", "RUNNER"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "CAUGHT"] },
+        "catchCode": { "type": "string", "description": "4-digit honesty verification code displayed on a hunter's device" },
+        "caughtByUid": { "type": "string", "description": "UID of the hunter whose catch code verified the catch" },
+        "caughtByName": { "type": "string", "description": "Display name of the catching hunter" },
+        "lat": { "type": "number", "description": "Latest recorded latitude" },
+        "lng": { "type": "number", "description": "Latest recorded longitude" },
+        "pingLat": { "type": "number", "description": "Last radar-broadcasted latitude" },
+        "pingLng": { "type": "number", "description": "Last radar-broadcasted longitude" },
+        "hasLocation": { "type": "boolean", "description": "Whether GPS coordinates have been acquired" },
+        "outsideZone": { "type": "boolean", "description": "Whether player is currently outside the active circle" },
+        "lastPingAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the last radar ping" },
+        "caughtAt": { "type": "string", "format": "date-time", "description": "Server timestamp when runner entered catch code" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "lobbyId",
+        "displayName",
+        "role",
+        "status",
+        "catchCode",
+        "caughtByUid",
+        "caughtByName",
+        "lat",
+        "lng",
+        "pingLat",
+        "pingLng",
+        "hasLocation",
+        "outsideZone",
+        "lastPingAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JoinedLobbyRef": {
+      "title": "JoinedLobbyRef",
+      "description": "User-scoped reference to active or recent Find Me lobbies for quick rejoin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "lobbyCode": { "type": "string" },
+        "hostName": { "type": "string" },
+        "role": { "type": "string", "enum": ["HUNTER", "RUNNER"] },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "initialRadiusMeters": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "lobbyCode",
+        "hostName",
+        "role",
+        "status",
+        "initialRadiusMeters",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/lobbies/{lobbyId}": {
+      "schema": { "$ref": "#/entities/Lobby" },
+      "description": "Top-level game lobbies keyed by 6-character join code"
+    },
+    "/lobbies/{lobbyId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/LobbyPlayer" },
+      "description": "Players inside a lobby, keyed by player UID"
+    },
+    "/users/{userId}/joinedLobbies/{lobbyId}": {
+      "schema": { "$ref": "#/entities/JoinedLobbyRef" },
+      "description": "Per-user history of joined/hosted lobbies"
+    }
+  }
+}

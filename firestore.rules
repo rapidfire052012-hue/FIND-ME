@@ -1,0 +1,290 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLat(lat) {
+      return (lat is float || lat is int) && lat >= -90.0 && lat <= 90.0;
+    }
+
+    function isValidLng(lng) {
+      return (lng is float || lng is int) && lng >= -180.0 && lng <= 180.0;
+    }
+
+    function isValidLobby(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 12 && data.code.matches('^[A-Z0-9]+$') &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40 &&
+             data.status in ['WAITING', 'ACTIVE', 'FINISHED'] &&
+             data.initialRadiusMeters in [200, 300, 400, 500] &&
+             isValidLat(data.centerLat) &&
+             isValidLng(data.centerLng) &&
+             data.maxHunters is int && data.maxHunters >= 1 && data.maxHunters <= 8 &&
+             data.targetRunners is int && data.targetRunners >= 1 && data.targetRunners <= 50 &&
+             data.runnerPingIntervalSec is int && data.runnerPingIntervalSec == 30 &&
+             data.hunterPingIntervalSec is int && data.hunterPingIntervalSec == 80 &&
+             data.zoneShrinkIntervalSec is int && data.zoneShrinkIntervalSec == 180 &&
+             data.winnerTeam in ['', 'HUNTERS', 'RUNNERS'] &&
+             (!('matchStartedAt' in data) || (data.matchStartedAt is timestamp && data.matchStartedAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLobbyPlayer(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.lobbyId is string && data.lobbyId.size() >= 4 && data.lobbyId.size() <= 12 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             data.role in ['HUNTER', 'RUNNER'] &&
+             data.status in ['ACTIVE', 'CAUGHT'] &&
+             data.catchCode is string && data.catchCode.size() <= 8 &&
+             data.caughtByUid is string && data.caughtByUid.size() <= 128 &&
+             data.caughtByName is string && data.caughtByName.size() <= 40 &&
+             isValidLat(data.lat) &&
+             isValidLng(data.lng) &&
+             isValidLat(data.pingLat) &&
+             isValidLng(data.pingLng) &&
+             data.hasLocation is bool &&
+             data.outsideZone is bool &&
+             data.lastPingAt is timestamp && data.lastPingAt <= request.time &&
+             (!('caughtAt' in data) || (data.caughtAt is timestamp && data.caughtAt <= request.time)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJoinedLobby(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.lobbyCode is string && data.lobbyCode.size() >= 4 && data.lobbyCode.size() <= 12 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40 &&
+             data.role in ['HUNTER', 'RUNNER'] &&
+             data.status in ['WAITING', 'ACTIVE', 'FINISHED'] &&
+             data.initialRadiusMeters in [200, 300, 400, 500] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Top-level game lobbies keyed by 6-char lobby code
+    match /lobbies/{lobbyId} {
+      allow get: if isSignedIn() && isValidId(lobbyId);
+      allow list: if isSignedIn() && resource.data.hostUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(lobbyId) &&
+                       incoming().code == lobbyId &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'WAITING' &&
+                       incoming().winnerTeam == '' &&
+                       incoming().keys().hasAll([
+                         'code', 'hostUid', 'hostName', 'status', 'initialRadiusMeters',
+                         'centerLat', 'centerLng', 'maxHunters', 'targetRunners',
+                         'runnerPingIntervalSec', 'hunterPingIntervalSec', 'zoneShrinkIntervalSec',
+                         'winnerTeam', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'hostUid', 'hostName', 'status', 'initialRadiusMeters',
+                         'centerLat', 'centerLng', 'maxHunters', 'targetRunners',
+                         'runnerPingIntervalSec', 'hunterPingIntervalSec', 'zoneShrinkIntervalSec',
+                         'winnerTeam', 'matchStartedAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLobby(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(lobbyId) &&
+                       isValidLobby(incoming()) &&
+                       existing().status != 'FINISHED' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Host configures lobby settings while WAITING
+                         (
+                           existing().hostUid == request.auth.uid &&
+                           existing().status == 'WAITING' &&
+                           incoming().status == 'WAITING' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'initialRadiusMeters', 'centerLat', 'centerLng',
+                             'maxHunters', 'targetRunners', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Host starts the match (WAITING -> ACTIVE)
+                         (
+                           existing().hostUid == request.auth.uid &&
+                           existing().status == 'WAITING' &&
+                           incoming().status == 'ACTIVE' &&
+                           incoming().matchStartedAt is timestamp &&
+                           incoming().matchStartedAt <= request.time &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'centerLat', 'centerLng', 'matchStartedAt', 'winnerTeam', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Host or lobby participant marks match FINISHED
+                         (
+                           existing().status == 'ACTIVE' &&
+                           incoming().status == 'FINISHED' &&
+                           incoming().winnerTeam in ['HUNTERS', 'RUNNERS'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'winnerTeam', 'updatedAt'
+                           ]) &&
+                           (
+                             existing().hostUid == request.auth.uid ||
+                             exists(/databases/$(database)/documents/lobbies/$(lobbyId)/players/$(request.auth.uid))
+                           )
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(lobbyId) &&
+                       existing().hostUid == request.auth.uid &&
+                       existing().status == 'WAITING';
+
+      // Subcollection of players in a lobby
+      match /players/{playerId} {
+        allow get: if isSignedIn() &&
+                      isValidId(lobbyId) &&
+                      isValidId(playerId) &&
+                      exists(/databases/$(database)/documents/lobbies/$(lobbyId)/players/$(request.auth.uid));
+
+        allow list: if isSignedIn() && resource.data.lobbyId == lobbyId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(lobbyId) &&
+                         isValidId(playerId) &&
+                         request.auth.uid == playerId &&
+                         incoming().uid == request.auth.uid &&
+                         incoming().lobbyId == lobbyId &&
+                         incoming().status == 'ACTIVE' &&
+                         incoming().caughtByUid == '' &&
+                         incoming().caughtByName == '' &&
+                         incoming().keys().hasAll([
+                           'uid', 'lobbyId', 'displayName', 'role', 'status',
+                           'catchCode', 'caughtByUid', 'caughtByName',
+                           'lat', 'lng', 'pingLat', 'pingLng',
+                           'hasLocation', 'outsideZone', 'lastPingAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'uid', 'lobbyId', 'displayName', 'role', 'status',
+                           'catchCode', 'caughtByUid', 'caughtByName',
+                           'lat', 'lng', 'pingLat', 'pingLng',
+                           'hasLocation', 'outsideZone', 'lastPingAt', 'caughtAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLobbyPlayer(incoming()) &&
+                         exists(/databases/$(database)/documents/lobbies/$(lobbyId)) &&
+                         get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.status == 'WAITING';
+
+        allow update: if isSignedIn() &&
+                         isValidId(lobbyId) &&
+                         isValidId(playerId) &&
+                         isValidLobbyPlayer(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().lobbyId == existing().lobbyId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action 1: Player updates their own live GPS coordinates / radar ping
+                           (
+                             request.auth.uid == playerId &&
+                             incoming().status == existing().status &&
+                             incoming().role == existing().role &&
+                             incoming().catchCode == existing().catchCode &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'lat', 'lng', 'pingLat', 'pingLng', 'hasLocation', 'outsideZone', 'lastPingAt', 'updatedAt'
+                             ])
+                           ) ||
+                           // Action 2: Player chooses their preferred role while lobby is WAITING
+                           (
+                             request.auth.uid == playerId &&
+                             incoming().status == 'ACTIVE' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'role', 'catchCode', 'updatedAt'
+                             ]) &&
+                             get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.status == 'WAITING'
+                           ) ||
+                           // Action 3: Runner honestly submits a Hunter's catch code to mark themselves CAUGHT
+                           (
+                             request.auth.uid == playerId &&
+                             existing().role == 'RUNNER' &&
+                             existing().status == 'ACTIVE' &&
+                             incoming().status == 'CAUGHT' &&
+                             incoming().caughtByUid.size() >= 1 &&
+                             incoming().caughtByName.size() >= 1 &&
+                             incoming().caughtAt is timestamp &&
+                             incoming().caughtAt <= request.time &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'status', 'caughtByUid', 'caughtByName', 'caughtAt', 'updatedAt'
+                             ]) &&
+                             get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.status == 'ACTIVE'
+                           ) ||
+                           // Action 4: Host assigns role and catch code while lobby is WAITING
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'role', 'catchCode', 'status', 'updatedAt'
+                             ]) &&
+                             get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.hostUid == request.auth.uid &&
+                             get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.status == 'WAITING'
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(lobbyId) &&
+                         isValidId(playerId) &&
+                         (
+                           request.auth.uid == playerId ||
+                           get(/databases/$(database)/documents/lobbies/$(lobbyId)).data.hostUid == request.auth.uid
+                         );
+      }
+    }
+
+    // Per-user history of joined/created lobbies
+    match /users/{userId}/joinedLobbies/{lobbyId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(lobbyId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(lobbyId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().lobbyCode == lobbyId &&
+                       incoming().keys().hasAll([
+                         'userId', 'lobbyCode', 'hostName', 'role', 'status',
+                         'initialRadiusMeters', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'lobbyCode', 'hostName', 'role', 'status',
+                         'initialRadiusMeters', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidJoinedLobby(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(lobbyId) &&
+                       isValidJoinedLobby(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().lobbyCode == existing().lobbyCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'hostName', 'role', 'status', 'initialRadiusMeters', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(lobbyId);
+    }
+  }
+}

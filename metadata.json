@@ -1,0 +1,6 @@
+{
+  "name": "Find Me",
+  "description": "Real-life GPS hide-and-seek game with shrinking play zones, customizable hunter/runner squads, live radar pings, and catch verification codes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
