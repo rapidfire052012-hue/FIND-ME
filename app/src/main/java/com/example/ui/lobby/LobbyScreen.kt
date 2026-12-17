@@ -82,6 +82,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.data.model.GameZoneMath
 import com.example.data.model.Lobby
 import com.example.data.model.LobbyPlayer
@@ -89,6 +95,7 @@ import com.example.data.model.LobbyStatus
 import com.example.data.model.PlayerGameStatus
 import com.example.data.model.PlayerRole
 import com.example.data.model.WinnerTeam
+import com.example.ui.components.LiveGpsCard
 import com.example.ui.radar.TacticalRadarCanvas
 import com.example.ui.theme.AmberAlert
 import com.example.ui.theme.CrimsonHunt
@@ -264,6 +271,14 @@ fun LobbyScreen(
                             me = me,
                             isHost = isHost,
                             liveState = liveState,
+                            onRequestPermission = {
+                                permissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            },
                             onCopyCode = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 clipboard.setPrimaryClip(ClipData.newPlainText("Lobby Code", lobby.code))
@@ -291,6 +306,14 @@ fun LobbyScreen(
                             isHost = isHost,
                             liveState = liveState,
                             viewModel = viewModel,
+                            onRequestPermission = {
+                                permissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            },
                             onOpenCatchDialog = { showCatchDialog = true },
                             onEndMatchClick = { showEndMatchConfirm = true }
                         )
@@ -408,6 +431,7 @@ private fun WaitingLobbyContent(
     me: LobbyPlayer?,
     isHost: Boolean,
     liveState: GameLiveState,
+    onRequestPermission: () -> Unit,
     onCopyCode: () -> Unit,
     onShareCode: () -> Unit,
     onUpdateSettings: (Int, Int, Int, Boolean) -> Unit,
@@ -418,6 +442,11 @@ private fun WaitingLobbyContent(
     val hunters = players.filter { it.playerRole == PlayerRole.HUNTER }
     val runners = players.filter { it.playerRole == PlayerRole.RUNNER }
     val readyToStart = players.size >= GameZoneMath.MIN_PLAYERS_TO_START
+    val centerDistBearing = liveState.currentFix?.let { fix ->
+        if (lobby.centerLat != 0.0 || lobby.centerLng != 0.0) {
+            GameZoneMath.distanceAndBearing(lobby.centerLat, lobby.centerLng, fix.latitude, fix.longitude)
+        } else null
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -450,15 +479,20 @@ private fun WaitingLobbyContent(
                         style = MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         OutlinedButton(
                             onClick = onCopyCode,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copy")
+                            Text("Copy", maxLines = 1)
                         }
                         Button(
                             onClick = onShareCode,
@@ -467,15 +501,31 @@ private fun WaitingLobbyContent(
                                 containerColor = ElectricCyan,
                                 contentColor = MaterialTheme.colorScheme.onSecondary
                             ),
-                            modifier = Modifier.height(48.dp)
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(48.dp)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Invite Friends")
+                            Text("Invite Friends", maxLines = 1)
                         }
                     }
                 }
             }
+        }
+
+        // Live GPS Position & Accuracy Card
+        item {
+            LiveGpsCard(
+                hasPermission = liveState.gpsPermissionGranted,
+                currentFix = liveState.currentFix,
+                placeName = liveState.placeName,
+                compassHeadingDeg = liveState.compassHeadingDeg,
+                zoneDistanceMeters = centerDistBearing?.first,
+                zoneBearingDeg = centerDistBearing?.second,
+                activeZoneRadiusMeters = lobby.initialRadiusMeters.toInt(),
+                onRequestPermission = onRequestPermission
+            )
         }
 
         if (liveState.errorMessage != null || liveState.bannerMessage != null) {
@@ -516,7 +566,8 @@ private fun WaitingLobbyContent(
                         Text(
                             text = "ARENA SETTINGS",
                             style = MaterialTheme.typography.labelMedium,
-                            color = NeonEmerald
+                            color = NeonEmerald,
+                            modifier = Modifier.weight(1f)
                         )
                         if (isHost) {
                             TextButton(
@@ -527,11 +578,12 @@ private fun WaitingLobbyContent(
                                         lobby.targetRunners.toInt(),
                                         true
                                     )
-                                }
+                                },
+                                modifier = Modifier.height(48.dp)
                             ) {
                                 Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pin My GPS Center")
+                                Text("Pin GPS Center", maxLines = 1)
                             }
                         }
                     }
@@ -575,102 +627,58 @@ private fun WaitingLobbyContent(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            color = RadarElevatedSurface,
-                            shape = RoundedCornerShape(12.dp),
+                        LobbyRoleStepperCard(
+                            title = "HUNTERS (MAX 8)",
+                            valueLabel = "${hunters.size} / ${lobby.maxHunters}",
+                            accentColor = CrimsonHunt,
+                            isHost = isHost,
+                            canDecrement = lobby.maxHunters > 1,
+                            canIncrement = lobby.maxHunters < 8,
+                            onDecrement = {
+                                onUpdateSettings(
+                                    lobby.initialRadiusMeters.toInt(),
+                                    lobby.maxHunters.toInt() - 1,
+                                    lobby.targetRunners.toInt(),
+                                    false
+                                )
+                            },
+                            onIncrement = {
+                                onUpdateSettings(
+                                    lobby.initialRadiusMeters.toInt(),
+                                    lobby.maxHunters.toInt() + 1,
+                                    lobby.targetRunners.toInt(),
+                                    false
+                                )
+                            },
+                            testTagPrefix = "lobby_hunters",
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text("HUNTERS (OUT OF 8)", style = MaterialTheme.typography.labelSmall, color = CrimsonHunt)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${hunters.size} / ${lobby.maxHunters}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (isHost) {
-                                        Row {
-                                            TextButton(
-                                                onClick = {
-                                                    if (lobby.maxHunters > 1) {
-                                                        onUpdateSettings(
-                                                            lobby.initialRadiusMeters.toInt(),
-                                                            lobby.maxHunters.toInt() - 1,
-                                                            lobby.targetRunners.toInt(),
-                                                            false
-                                                        )
-                                                    }
-                                                }
-                                            ) { Text("-") }
-                                            TextButton(
-                                                onClick = {
-                                                    if (lobby.maxHunters < 8) {
-                                                        onUpdateSettings(
-                                                            lobby.initialRadiusMeters.toInt(),
-                                                            lobby.maxHunters.toInt() + 1,
-                                                            lobby.targetRunners.toInt(),
-                                                            false
-                                                        )
-                                                    }
-                                                }
-                                            ) { Text("+") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Surface(
-                            color = RadarElevatedSurface,
-                            shape = RoundedCornerShape(12.dp),
+                        )
+                        LobbyRoleStepperCard(
+                            title = "TARGET RUNNERS",
+                            valueLabel = "${runners.size} / ${lobby.targetRunners}",
+                            accentColor = NeonEmerald,
+                            isHost = isHost,
+                            canDecrement = lobby.targetRunners > 2,
+                            canIncrement = lobby.targetRunners < 50,
+                            onDecrement = {
+                                onUpdateSettings(
+                                    lobby.initialRadiusMeters.toInt(),
+                                    lobby.maxHunters.toInt(),
+                                    lobby.targetRunners.toInt() - 1,
+                                    false
+                                )
+                            },
+                            onIncrement = {
+                                onUpdateSettings(
+                                    lobby.initialRadiusMeters.toInt(),
+                                    lobby.maxHunters.toInt(),
+                                    lobby.targetRunners.toInt() + 1,
+                                    false
+                                )
+                            },
+                            testTagPrefix = "lobby_runners",
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text("RUNNERS", style = MaterialTheme.typography.labelSmall, color = NeonEmerald)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${runners.size} / ${lobby.targetRunners}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (isHost) {
-                                        Row {
-                                            TextButton(
-                                                onClick = {
-                                                    if (lobby.targetRunners > 2) {
-                                                        onUpdateSettings(
-                                                            lobby.initialRadiusMeters.toInt(),
-                                                            lobby.maxHunters.toInt(),
-                                                            lobby.targetRunners.toInt() - 1,
-                                                            false
-                                                        )
-                                                    }
-                                                }
-                                            ) { Text("-") }
-                                            TextButton(
-                                                onClick = {
-                                                    if (lobby.targetRunners < 50) {
-                                                        onUpdateSettings(
-                                                            lobby.initialRadiusMeters.toInt(),
-                                                            lobby.maxHunters.toInt(),
-                                                            lobby.targetRunners.toInt() + 1,
-                                                            false
-                                                        )
-                                                    }
-                                                }
-                                            ) { Text("+") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        )
                     }
 
                     Text(
@@ -714,19 +722,25 @@ private fun WaitingLobbyContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = player.displayName + if (player.uid == lobby.hostUid) " (Host)" else "",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                             Surface(
                                 color = roleColor.copy(alpha = 0.16f),
@@ -736,27 +750,34 @@ private fun WaitingLobbyContent(
                                     text = player.role,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = roleColor,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }
                         Text(
-                            text = if (player.hasLocation) "GPS Ready" else "Waiting for GPS fix...",
+                            text = if (player.hasLocation) "GPS Locked & Ready" else "Waiting for GPS fix...",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (player.hasLocation) ElectricCyan else AmberAlert
+                            color = if (player.hasLocation) ElectricCyan else AmberAlert,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (canToggle) {
                         OutlinedButton(
                             onClick = { onToggleRole(player) },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("toggle_role_${player.uid}")
                         ) {
-                            Icon(Icons.Default.SwapHoriz, contentDescription = "Switch role", modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isHunter) "Make Runner" else "Make Hunter")
+                            Icon(Icons.Default.SwapHoriz, contentDescription = "Switch role", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isHunter) "To Runner" else "To Hunter",
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -829,6 +850,7 @@ private fun ActiveChaseContent(
     isHost: Boolean,
     liveState: GameLiveState,
     viewModel: LobbyViewModel,
+    onRequestPermission: () -> Unit,
     onOpenCatchDialog: () -> Unit,
     onEndMatchClick: () -> Unit
 ) {
@@ -837,9 +859,10 @@ private fun ActiveChaseContent(
     val myStatus = me?.gameStatus ?: PlayerGameStatus.ACTIVE
     val isHunter = myRole == PlayerRole.HUNTER
 
-    val myDistanceFromCenter = liveState.currentFix?.let { fix ->
-        GameZoneMath.distanceAndBearing(lobby.centerLat, lobby.centerLng, fix.latitude, fix.longitude).first
+    val myDistanceAndBearing = liveState.currentFix?.let { fix ->
+        GameZoneMath.distanceAndBearing(lobby.centerLat, lobby.centerLng, fix.latitude, fix.longitude)
     }
+    val myDistanceFromCenter = myDistanceAndBearing?.first
     val isOutsideZone = myDistanceFromCenter != null && myDistanceFromCenter > shrinkState.currentRadiusMeters
 
     val activeRunners = players.filter { it.playerRole == PlayerRole.RUNNER && it.gameStatus == PlayerGameStatus.ACTIVE }
@@ -1081,9 +1104,23 @@ private fun ActiveChaseContent(
             }
         }
 
+        // Live GPS Street/Society Position & Movement Card
+        item {
+            LiveGpsCard(
+                hasPermission = liveState.gpsPermissionGranted,
+                currentFix = liveState.currentFix,
+                placeName = liveState.placeName,
+                compassHeadingDeg = liveState.compassHeadingDeg,
+                zoneDistanceMeters = myDistanceAndBearing?.first,
+                zoneBearingDeg = myDistanceAndBearing?.second,
+                activeZoneRadiusMeters = shrinkState.currentRadiusMeters,
+                onRequestPermission = onRequestPermission
+            )
+        }
+
         // Tactical GPS Radar Canvas
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TacticalRadarCanvas(
                     centerLat = lobby.centerLat,
                     centerLng = lobby.centerLng,
@@ -1098,6 +1135,8 @@ private fun ActiveChaseContent(
                     players = players,
                     compassHeadingDeg = liveState.compassHeadingDeg,
                     compassOriented = liveState.compassOrientedRadar,
+                    streetZoomMode = liveState.streetZoomMode,
+                    trailPoints = liveState.trailPoints,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
@@ -1105,29 +1144,54 @@ private fun ActiveChaseContent(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = viewModel::toggleRadarOrientation,
+                        onClick = viewModel::toggleStreetZoom,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .testTag("street_zoom_button")
                     ) {
-                        Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (liveState.compassOrientedRadar) "Compass-Up" else "North-Up")
+                        Icon(Icons.Default.ZoomIn, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (liveState.streetZoomMode) "Full Zone" else "Street 100m",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::toggleRadarOrientation,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("radar_orientation_button")
+                    ) {
+                        Icon(Icons.Default.Explore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (liveState.compassOrientedRadar) "Compass" else "North-Up",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = viewModel::forcePublishPingNow,
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.9f)
                             .height(48.dp)
+                            .testTag("sync_gps_button")
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sync GPS")
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Sync GPS", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1192,11 +1256,12 @@ private fun ActiveChaseContent(
                             .fillMaxWidth()
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1208,21 +1273,26 @@ private fun ActiveChaseContent(
                                 Text(
                                     text = target.displayName + if (isCaught) " (CAUGHT)" else "",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (isCaught) "Tagged by ${target.caughtByName}"
                                     else if (pingAgeSec != null) "Last ping ${pingAgeSec}s ago"
                                     else "Active",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                         Text(
                             text = distLabel,
                             style = MaterialTheme.typography.titleMedium,
-                            color = dotColor
+                            color = dotColor,
+                            maxLines = 1
                         )
                     }
                 }
@@ -1380,6 +1450,73 @@ private fun FinishedSummaryContent(
                     .testTag("finished_home_button")
             ) {
                 Text("RETURN TO HOME", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LobbyRoleStepperCard(
+    title: String,
+    valueLabel: String,
+    accentColor: Color,
+    isHost: Boolean,
+    canDecrement: Boolean,
+    canIncrement: Boolean,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = RadarElevatedSurface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, TacticalBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (isHost) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalIconButton(
+                        onClick = onDecrement,
+                        enabled = canDecrement,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = RadarNavySurface
+                        ),
+                        modifier = Modifier.testTag("${testTagPrefix}_dec_button")
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Decrease $title")
+                    }
+                    FilledTonalIconButton(
+                        onClick = onIncrement,
+                        enabled = canIncrement,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = RadarNavySurface
+                        ),
+                        modifier = Modifier.testTag("${testTagPrefix}_inc_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Increase $title")
+                    }
+                }
             }
         }
     }

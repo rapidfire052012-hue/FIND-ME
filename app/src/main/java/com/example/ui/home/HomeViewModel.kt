@@ -8,6 +8,7 @@ import com.example.data.model.JoinedLobbyRef
 import com.example.data.repository.FindMeRepository
 import com.example.location.GpsFix
 import com.example.location.LocationTracker
+import com.example.location.TrailPoint
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,7 +40,12 @@ data class HomeUiState(
     val isJoining: Boolean = false,
     val actionError: String? = null,
     val gpsPermissionGranted: Boolean = false,
-    val currentFix: GpsFix? = null
+    val currentFix: GpsFix? = null,
+    val placeName: String? = null,
+    val compassHeadingDeg: Float? = null,
+    val trailPoints: List<TrailPoint> = emptyList(),
+    val showHomeRadarPreview: Boolean = true,
+    val streetZoomMode: Boolean = true
 )
 
 class HomeViewModel(
@@ -55,6 +61,9 @@ class HomeViewModel(
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     private val permissionFlow = MutableStateFlow(false)
+    private var lastGeocodeLat: Double = 0.0
+    private var lastGeocodeLng: Double = 0.0
+    private var lastGeocodeAtMillis: Long = 0L
 
     val joinedLobbies: StateFlow<JoinedLobbiesState> = repository.observeJoinedLobbies(currentUserId)
         .map<List<JoinedLobbyRef>, JoinedLobbiesState> { JoinedLobbiesState.Success(it) }
@@ -86,10 +95,69 @@ class HomeViewModel(
                 }
                 .collect { fix ->
                     if (fix != null) {
-                        _uiState.update { it.copy(currentFix = fix) }
+                        handleNewGpsFix(fix)
                     }
                 }
         }
+
+        viewModelScope.launch {
+            locationTracker.observeCompassHeading()
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                }
+                .collect { deg ->
+                    _uiState.update { it.copy(compassHeadingDeg = deg) }
+                }
+        }
+    }
+
+    private fun handleNewGpsFix(fix: GpsFix) {
+        _uiState.update { state ->
+            val updatedTrail = if (fix.accuracyMeters <= 35f) {
+                val last = state.trailPoints.lastOrNull()
+                val movedEnough = if (last == null) {
+                    true
+                } else {
+                    GameZoneMath.distanceAndBearing(
+                        last.latitude, last.longitude, fix.latitude, fix.longitude
+                    ).first >= 3f
+                }
+                if (movedEnough) {
+                    (state.trailPoints + TrailPoint(fix.latitude, fix.longitude, fix.timestampMillis)).takeLast(80)
+                } else {
+                    state.trailPoints
+                }
+            } else {
+                state.trailPoints
+            }
+            state.copy(currentFix = fix, trailPoints = updatedTrail)
+        }
+
+        val now = System.currentTimeMillis()
+        val movedFromGeocode = if (lastGeocodeAtMillis == 0L) {
+            Float.MAX_VALUE
+        } else {
+            GameZoneMath.distanceAndBearing(lastGeocodeLat, lastGeocodeLng, fix.latitude, fix.longitude).first
+        }
+        if (lastGeocodeAtMillis == 0L || movedFromGeocode >= 40f || (now - lastGeocodeAtMillis) >= 25_000L) {
+            lastGeocodeLat = fix.latitude
+            lastGeocodeLng = fix.longitude
+            lastGeocodeAtMillis = now
+            viewModelScope.launch {
+                val resolved = locationTracker.resolvePlaceName(fix.latitude, fix.longitude)
+                if (!resolved.isNullOrBlank()) {
+                    _uiState.update { it.copy(placeName = resolved) }
+                }
+            }
+        }
+    }
+
+    fun toggleHomeRadarPreview() {
+        _uiState.update { it.copy(showHomeRadarPreview = !it.showHomeRadarPreview) }
+    }
+
+    fun toggleStreetZoomMode() {
+        _uiState.update { it.copy(streetZoomMode = !it.streetZoomMode) }
     }
 
     fun onLocationPermissionChanged(granted: Boolean) {

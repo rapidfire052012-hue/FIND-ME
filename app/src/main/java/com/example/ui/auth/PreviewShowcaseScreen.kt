@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GameZoneMath
 import com.example.data.model.LobbyPlayer
@@ -188,7 +189,12 @@ fun PreviewShowcaseScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         IconButton(
                             onClick = onBackToSignIn,
                             modifier = Modifier.testTag("preview_back_button")
@@ -202,12 +208,16 @@ fun PreviewShowcaseScreen(
                             Text(
                                 text = "FIND ME! • PREVIEW",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Interactive UI Tour (Sample Arena)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = AmberAlert
+                                color = AmberAlert,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -420,10 +430,16 @@ fun PreviewShowcaseScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(14.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(p.displayName, style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                text = p.displayName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                             Surface(
                                                 color = roleColor.copy(alpha = 0.16f),
                                                 shape = RoundedCornerShape(50)
@@ -576,15 +592,30 @@ fun PreviewShowcaseScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
                                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = AmberAlert)
-                                                Text("CAUGHT BY ALEX (VERIFIED)", style = MaterialTheme.typography.titleMedium, color = AmberAlert)
+                                                Text(
+                                                    text = "CAUGHT BY ALEX (VERIFIED)",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = AmberAlert,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                            TextButton(onClick = { isCaughtInPreview = false }) { Text("Reset") }
+                                            TextButton(
+                                                onClick = { isCaughtInPreview = false },
+                                                modifier = Modifier.height(48.dp)
+                                            ) { Text("Reset") }
                                         }
                                     }
                                 } else {

@@ -13,6 +13,7 @@ import com.example.data.model.ZoneShrinkState
 import com.example.data.repository.FindMeRepository
 import com.example.location.GpsFix
 import com.example.location.LocationTracker
+import com.example.location.TrailPoint
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +39,8 @@ sealed interface MatchStreamState {
 
 data class GameLiveState(
     val currentFix: GpsFix? = null,
+    val placeName: String? = null,
+    val trailPoints: List<TrailPoint> = emptyList(),
     val compassHeadingDeg: Float? = null,
     val gpsPermissionGranted: Boolean = false,
     val nowMillis: Long = System.currentTimeMillis(),
@@ -50,7 +53,8 @@ data class GameLiveState(
     val catchSuccessMessage: String? = null,
     val bannerMessage: String? = null,
     val errorMessage: String? = null,
-    val compassOrientedRadar: Boolean = false
+    val compassOrientedRadar: Boolean = false,
+    val streetZoomMode: Boolean = false
 )
 
 class LobbyViewModel(
@@ -89,6 +93,9 @@ class LobbyViewModel(
     private var lastSyncedLobbyStatus: String? = null
     private var initialWaitingFixPublished = false
     private var autoFinishedTriggered = false
+    private var lastGeocodeLat: Double = 0.0
+    private var lastGeocodeLng: Double = 0.0
+    private var lastGeocodeAtMillis: Long = 0L
 
     init {
         // Real-time GPS stream
@@ -104,7 +111,7 @@ class LobbyViewModel(
                 }
                 .collect { fix ->
                     if (fix != null) {
-                        _liveState.update { it.copy(currentFix = fix) }
+                        handleNewGpsFix(fix)
                     }
                 }
         }
@@ -131,6 +138,47 @@ class LobbyViewModel(
                     _liveState.update { it.copy(nowMillis = now) }
                 }
                 delay(1000L)
+            }
+        }
+    }
+
+    private fun handleNewGpsFix(fix: GpsFix) {
+        _liveState.update { state ->
+            val updatedTrail = if (fix.accuracyMeters <= 35f) {
+                val last = state.trailPoints.lastOrNull()
+                val movedEnough = if (last == null) {
+                    true
+                } else {
+                    GameZoneMath.distanceAndBearing(
+                        last.latitude, last.longitude, fix.latitude, fix.longitude
+                    ).first >= 3f
+                }
+                if (movedEnough) {
+                    (state.trailPoints + TrailPoint(fix.latitude, fix.longitude, fix.timestampMillis)).takeLast(80)
+                } else {
+                    state.trailPoints
+                }
+            } else {
+                state.trailPoints
+            }
+            state.copy(currentFix = fix, trailPoints = updatedTrail)
+        }
+
+        val now = System.currentTimeMillis()
+        val movedFromGeocode = if (lastGeocodeAtMillis == 0L) {
+            Float.MAX_VALUE
+        } else {
+            GameZoneMath.distanceAndBearing(lastGeocodeLat, lastGeocodeLng, fix.latitude, fix.longitude).first
+        }
+        if (lastGeocodeAtMillis == 0L || movedFromGeocode >= 40f || (now - lastGeocodeAtMillis) >= 25_000L) {
+            lastGeocodeLat = fix.latitude
+            lastGeocodeLng = fix.longitude
+            lastGeocodeAtMillis = now
+            viewModelScope.launch {
+                val resolved = locationTracker.resolvePlaceName(fix.latitude, fix.longitude)
+                if (!resolved.isNullOrBlank()) {
+                    _liveState.update { it.copy(placeName = resolved) }
+                }
             }
         }
     }
@@ -238,6 +286,10 @@ class LobbyViewModel(
 
     fun toggleRadarOrientation() {
         _liveState.update { it.copy(compassOrientedRadar = !it.compassOrientedRadar) }
+    }
+
+    fun toggleStreetZoom() {
+        _liveState.update { it.copy(streetZoomMode = !it.streetZoomMode) }
     }
 
     fun updateZoneSettings(radiusMeters: Int, maxHunters: Int, targetRunners: Int, useCurrentGpsCenter: Boolean) {

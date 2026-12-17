@@ -78,6 +78,17 @@ import com.example.R
 import com.example.data.model.GameZoneMath
 import com.example.data.model.JoinedLobbyRef
 import com.example.data.model.LobbyStatus
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.data.model.PlayerGameStatus
+import com.example.data.model.PlayerRole
+import com.example.ui.components.LiveGpsCard
+import com.example.ui.radar.TacticalRadarCanvas
 import com.example.ui.theme.AmberAlert
 import com.example.ui.theme.CrimsonHunt
 import com.example.ui.theme.ElectricCyan
@@ -128,7 +139,8 @@ fun HomeScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
@@ -149,7 +161,9 @@ fun HomeScreen(
                         Text(
                             text = "FIND ME!",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         GpsStatusPill(
                             hasPermission = uiState.gpsPermissionGranted,
@@ -192,18 +206,127 @@ fun HomeScreen(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (!uiState.gpsPermissionGranted) {
-                    item {
-                        GpsPermissionCard(
-                            onEnableGps = {
-                                permissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
+                // Always-visible Live GPS Card (permission request + live street/society coordinates & movement)
+                item {
+                    LiveGpsCard(
+                        hasPermission = uiState.gpsPermissionGranted,
+                        currentFix = uiState.currentFix,
+                        placeName = uiState.placeName,
+                        compassHeadingDeg = uiState.compassHeadingDeg,
+                        activeZoneRadiusMeters = if (uiState.currentFix != null) uiState.selectedRadiusMeters else null,
+                        zoneDistanceMeters = if (uiState.currentFix != null) 0f else null,
+                        zoneBearingDeg = 0f,
+                        onRequestPermission = {
+                            permissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
                                 )
+                            )
+                        }
+                    )
+                }
+
+                // Live Interactive GPS Position Radar (tracks where you stand & walk in real time)
+                if (uiState.gpsPermissionGranted && uiState.currentFix != null) {
+                    item {
+                        val fix = uiState.currentFix!!
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = RadarNavySurface),
+                            shape = RoundedCornerShape(22.dp),
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MyLocation,
+                                            contentDescription = null,
+                                            tint = ElectricCyan,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "LIVE GPS SCANNER",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = ElectricCyan
+                                            )
+                                            Text(
+                                                text = if (uiState.streetZoomMode) "Street Zoom (100m)" else "Play Zone (${uiState.selectedRadiusMeters}m)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = viewModel::toggleStreetZoomMode,
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("home_street_zoom_toggle")
+                                        ) {
+                                            Icon(Icons.Default.ZoomIn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (uiState.streetZoomMode) "100m" else "${uiState.selectedRadiusMeters}m",
+                                                maxLines = 1
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = viewModel::toggleHomeRadarPreview,
+                                            modifier = Modifier.testTag("toggle_home_radar_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (uiState.showHomeRadarPreview) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                contentDescription = if (uiState.showHomeRadarPreview) "Hide live radar" else "Show live radar",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (uiState.showHomeRadarPreview) {
+                                    TacticalRadarCanvas(
+                                        centerLat = fix.latitude,
+                                        centerLng = fix.longitude,
+                                        initialRadiusMeters = uiState.selectedRadiusMeters,
+                                        currentRadiusMeters = uiState.selectedRadiusMeters,
+                                        nextRadiusMeters = uiState.selectedRadiusMeters,
+                                        isFinalStage = true,
+                                        myUid = "self_preview",
+                                        myRole = PlayerRole.RUNNER,
+                                        myGameStatus = PlayerGameStatus.ACTIVE,
+                                        myFix = fix,
+                                        players = emptyList(),
+                                        compassHeadingDeg = uiState.compassHeadingDeg,
+                                        compassOriented = false,
+                                        streetZoomMode = uiState.streetZoomMode,
+                                        trailPoints = uiState.trailPoints,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1.15f)
+                                    )
+                                }
                             }
-                        )
+                        }
                     }
                 }
 
@@ -615,52 +738,6 @@ private fun GpsStatusPill(
 }
 
 @Composable
-private fun GpsPermissionCard(onEnableGps: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = AmberAlert.copy(alpha = 0.12f)),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, AmberAlert.copy(alpha = 0.55f))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.GpsFixed,
-                contentDescription = null,
-                tint = AmberAlert,
-                modifier = Modifier.size(28.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "GPS Location Required",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Find Me tracks real-life GPS for the 200m–500m zone and radar pings.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Button(
-                onClick = onEnableGps,
-                colors = ButtonDefaults.buttonColors(containerColor = AmberAlert),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("enable_gps_button")
-            ) {
-                Text("ALLOW", fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@Composable
 private fun SquadStepperCard(
     title: String,
     valueLabel: String,
@@ -686,7 +763,9 @@ private fun SquadStepperCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
-                color = accentColor
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = valueLabel,
@@ -748,7 +827,12 @@ private fun RecentLobbyCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -773,7 +857,9 @@ private fun RecentLobbyCard(
                 Text(
                     text = "Host: ${lobbyRef.hostName} • ${lobbyRef.initialRadiusMeters}m Zone • Role: ${lobbyRef.role}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(

@@ -209,6 +209,7 @@ fun AuthScreen(
     val credentialManager = remember { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
     var showPreviewTour by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -227,6 +228,7 @@ fun AuthScreen(
             onSignInClick = {
                 showPreviewTour = false
                 errorMessage = null
+                infoMessage = null
                 isLoading = true
                 onGoogleSignInClicked(
                     context = context,
@@ -242,6 +244,7 @@ fun AuthScreen(
                     scope = scope,
                     onAuthCancelled = {
                         isLoading = false
+                        infoMessage = "Sign-in was dismissed or rejected by Google Play Services. If you clicked an email on a GitHub APK build and returned here, add the SHA-1 from the GitHub Actions log in Firebase Console and update GOOGLE_SERVICES_JSON."
                     }
                 )
             }
@@ -373,6 +376,21 @@ fun AuthScreen(
                 }
             }
 
+            if (infoMessage != null && errorMessage == null) {
+                Surface(
+                    color = ElectricCyan.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = infoMessage!!,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
             if (errorMessage != null) {
                 Surface(
                     color = CrimsonHunt.copy(alpha = 0.14f),
@@ -391,6 +409,7 @@ fun AuthScreen(
             Button(
                 onClick = {
                     errorMessage = null
+                    infoMessage = null
                     isLoading = true
                     onGoogleSignInClicked(
                         context = context,
@@ -406,6 +425,7 @@ fun AuthScreen(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
+                            infoMessage = "Sign-in was dismissed or rejected by Google Play Services. If you clicked an email on a GitHub APK build and returned here, add the SHA-1 from the GitHub Actions log in Firebase Console and update GOOGLE_SERVICES_JSON."
                         }
                     )
                 },
